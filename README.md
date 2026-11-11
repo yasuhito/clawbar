@@ -228,6 +228,26 @@ wide panel widths on `white`, `catppuccin-latte`, `flexoki-light`, and
 navigation while a delayed collector runs and check the shell console for QML
 errors.
 
+## Developer checks
+
+Run `scripts/check` for lint, formatting, Python and Node tests, and local Qt6
+QML validation when available. There is no separate build step.
+
+The Python suite includes an offscreen Qt6 accessibility test. With a C++
+compiler, `pkg-config`, and Qt6 Quick/Qml/Test development libraries installed,
+`python3 -m unittest tests.test_clawbar_accessibility` compiles a probe and
+queries the actual Qt accessibility tree and press Actions of Clawbar's QML.
+It uses fictional metadata and inert shell-kit adapters, never the running
+shell, panels, or OpenClaw. Hosts without those build dependencies explicitly
+skip this test.
+
+This test does not certify the Quickshell PanelWindow-to-AT-SPI bridge. A
+separate, explicitly approved live check must confirm the Clawbar bar button,
+Gateway candidates, Node/Agent/Automation selection, and expanded details in
+the AT-SPI tree. Collapsed details must be absent, including during animation.
+This may require an accessibility-enabled shell restart and opening the panel;
+the automated checks do neither.
+
 ## Marketplace
 
 - Category: `Widgets`

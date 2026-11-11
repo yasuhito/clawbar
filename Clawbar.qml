@@ -218,8 +218,9 @@ BarWidget {
     onTriggered: root.refreshFeedback = "idle"
   }
 
-  BarIconButton {
+  ClawbarButton {
     id: button
+    statusSummary: root.summary
     anchors.fill: parent
     bar: root.bar
     text: ""

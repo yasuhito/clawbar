@@ -35,9 +35,9 @@ Item {
   }
 
   function itemForKey(key) {
-    for (var i = 0; i < repeater.count; i++) {
-      var delegate = repeater.itemAt(i);
-      var delegateModel = dynamicMember(delegate, "modelData", null);
+    for (let i = 0; i < repeater.count; i++) {
+      const delegate = repeater.itemAt(i);
+      const delegateModel = dynamicMember(delegate, "modelData", null);
       if (delegateModel && delegateModel.key === key)
         return delegate;
     }
@@ -70,8 +70,23 @@ Item {
         color: selected ? Style.selectedFillFor(root.rowPalette.foreground, root.rowPalette.accent) : "transparent"
         border.width: selected ? 1 : 0
         border.color: root.rowPalette.accent
+        enabled: root.interactive
+        Accessible.role: modelData.kind === "candidate" ? Accessible.Button : Accessible.ListItem
         Accessible.name: modelData.name
-        Accessible.description: modelData.accessibleDescription
+        Accessible.description: modelData.accessibleDescription + (modelData.hasSub ? ". " + modelData.subText(root.nowMs) : "") + (modelData.kind === "candidate" ? ". " + (root.activeActionLabel || modelData.statusLabel) : "")
+        Accessible.selectable: modelData.kind !== "candidate"
+        Accessible.selected: modelData.kind !== "candidate" && selected
+        Accessible.focusable: root.interactive
+        Accessible.focused: activeFocus
+        Accessible.onPressAction: activateRow()
+        Keys.onReturnPressed: activateRow()
+        Keys.onEnterPressed: activateRow()
+        Keys.onSpacePressed: activateRow()
+
+        function activateRow() {
+          if (root.interactive)
+            root.rowActivated(modelData);
+        }
         onHeightChanged: {
           if (selected)
             root.selectionGeometryChanged();
@@ -85,7 +100,7 @@ Item {
           MouseArea {
             anchors.fill: parent
             enabled: root.interactive
-            onClicked: root.rowActivated(rowRoot.modelData)
+            onClicked: rowRoot.activateRow()
           }
 
           SignalPoint {
@@ -100,6 +115,7 @@ Item {
 
           Text {
             id: titleText
+            Accessible.ignored: true
             textFormat: Text.PlainText
             anchors.left: parent.left
             anchors.leftMargin: rowRoot.modelData.dot !== null ? signalPoint.x + signalPoint.width + Style.space(8) : Style.space(9)
@@ -118,6 +134,7 @@ Item {
 
           Text {
             id: subText
+            Accessible.ignored: true
             visible: rowRoot.modelData.hasSub
             textFormat: Text.PlainText
             anchors.left: titleText.left
@@ -135,6 +152,7 @@ Item {
 
           Text {
             id: statusText
+            Accessible.ignored: true
             visible: rowRoot.modelData.showStatusLabel
             textFormat: Text.PlainText
             anchors.right: parent.right
@@ -169,6 +187,7 @@ Item {
               anchors.right: parent.right
               anchors.top: parent.top
               vm: rowRoot.modelData
+              accessibilityActive: rowRoot.selected
               leftInset: titleText.x
               rowPalette: root.rowPalette
               nowMs: root.nowMs

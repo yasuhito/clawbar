@@ -77,11 +77,11 @@ Item {
     processSettling = false;
     collectionFinished(interactive, succeeded);
     if (candidatePending) {
-      var candidateKey = candidatePending;
+      const candidateKey = candidatePending;
       candidatePending = "";
       verifyCandidate(candidateKey);
     } else if (refreshPending) {
-      var pendingInteractive = refreshPendingInteractive;
+      const pendingInteractive = refreshPendingInteractive;
       refreshPending = false;
       refreshPendingInteractive = false;
       root.startCollection(pendingInteractive);

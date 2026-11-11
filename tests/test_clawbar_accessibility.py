@@ -1,0 +1,142 @@
+"""Exercise actual Qt accessibility interfaces without touching the desktop shell."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class AccessibilityTests(unittest.TestCase):
+    def test_runtime_accessibility_tree_and_actions(self):
+        if not shutil.which("pkg-config") or not shutil.which("c++"):
+            self.skipTest("Qt accessibility probe requires pkg-config and c++")
+        packages = ["Qt6Quick", "Qt6Qml", "Qt6Test"]
+        available = subprocess.run(["pkg-config", "--exists", *packages], check=False)
+        if available.returncode:
+            self.skipTest("Qt6 development libraries required")
+        flags = subprocess.check_output(
+            ["pkg-config", "--cflags", "--libs", *packages], text=True
+        ).split()
+        with tempfile.TemporaryDirectory(prefix="clawbar-accessibility-") as directory:
+            temporary = Path(directory)
+            # Substitute only shell-owned imports, never Clawbar declarations.
+            for module, type_name, declaration in [
+                ("Commons", "Style", "singleton Style 1.0 Style.qml"),
+                ("Ui", "BarIconButton", "BarIconButton 1.0 BarIconButton.qml"),
+            ]:
+                target = temporary / "qs" / module
+                target.mkdir(parents=True)
+                (target / "qmldir").write_text(
+                    f"module qs.{module}\n{declaration}\n", encoding="utf-8"
+                )
+                shutil.copy(ROOT / "tests/qml" / f"{type_name}.qml", target)
+            binary = temporary / "probe"
+            subprocess.run(
+                [
+                    "c++",
+                    "-std=c++17",
+                    "-fPIC",
+                    str(ROOT / "tests/accessibility_probe.cpp"),
+                    "-o",
+                    str(binary),
+                    *flags,
+                ],
+                check=True,
+            )
+            fixture = temporary / "Probe.qml"
+            fixture.write_text(
+                FIXTURE.replace("@ROOT@", ROOT.as_uri()), encoding="utf-8"
+            )
+            environment = os.environ.copy()
+            environment.update(
+                QT_QPA_PLATFORM="offscreen",
+                QT_QUICK_BACKEND="software",
+                XDG_STATE_HOME=str(temporary / "state"),
+                XDG_CACHE_HOME=str(temporary / "cache"),
+            )
+            result = subprocess.run(
+                [str(binary), str(fixture), str(temporary)],
+                env=environment,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+FIXTURE = """
+import QtQuick
+import "@ROOT@"
+import "@ROOT@/ClawbarPresentation.js" as Presentation
+import "@ROOT@/ClawbarColor.js" as Colors
+
+Item {
+  id: root
+  width: 500
+  height: 800
+  property string selectedKey: ""
+  property int activationCount: 0
+  property int barPressCount: 0
+  property string barSummary: "Healthy Gateway"
+  property bool verifying: false
+  readonly property var palette: Colors.makePalette({
+    foreground: "#ffffff", accent: "#88aaff", urgent: "#ff4444",
+    muted: "#aaaaaa", healthy: "#00ff00", warning: "#ffff00",
+    panelSurface: "#111111", selectedSurface: "#222222", fontFamily: "sans-serif"
+  })
+  Column {
+    width: parent.width
+    RowSection {
+      width: parent.width
+      rows: [Presentation.nodeViewModel({key: "node:test", name: "Test Node",
+        state: "healthy", platform: "TestOS"}, false, "")]
+      rowPalette: root.palette
+      selectedKey: root.selectedKey
+      nowMs: 0
+      motionEnabled: true
+      fadeDuration: 120
+      expandDuration: 180
+      onRowActivated: vm => { root.selectedKey = vm.key; root.activationCount++ }
+    }
+    RowSection {
+      width: parent.width
+      rows: [Presentation.agentViewModel({key: "agent:test", name: "Test Agent",
+        taskResult: {state: "none"}}, false, ""),
+        Presentation.automationViewModel({id: "test", name: "Test Automation",
+        enabled: true, lastResult: "error"}, false, "")]
+      rowPalette: root.palette
+      selectedKey: root.selectedKey
+      nowMs: 0
+      motionEnabled: true
+      fadeDuration: 120
+      expandDuration: 180
+      onRowActivated: vm => { root.selectedKey = vm.key; root.activationCount++ }
+    }
+    RowSection {
+      width: parent.width
+      rows: [Presentation.candidateViewModel({key: "candidate:test", name: "Test Candidate"})]
+      rowPalette: root.palette
+      selectedKey: root.selectedKey
+      nowMs: 0
+      motionEnabled: false
+      fadeDuration: 0
+      expandDuration: 0
+      interactive: !root.verifying
+      activeActionLabel: root.verifying ? "Verifying…" : ""
+      onRowActivated: vm => { root.selectedKey = vm.key; root.activationCount++ }
+    }
+    // The inert bar adapter only counts signals; it cannot open a panel.
+    ClawbarButton {
+      width: 40
+      height: 40
+      statusSummary: root.barSummary
+      onPressed: buttonCode => { if (buttonCode === Qt.LeftButton) root.barPressCount++ }
+    }
+  }
+}
+"""
