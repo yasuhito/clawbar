@@ -84,6 +84,27 @@ Item {
   property int barPressCount: 0
   property string barSummary: "Healthy Gateway"
   property bool verifying: false
+  property string lastActivatedKey: ""
+  readonly property var selectionKeys: ["node:test", "agent:test", "automation:test",
+    "candidate:test", "candidate:other"]
+  focus: true
+  // Inert panel dispatcher: the same selection transition as ClawbarPanel,
+  // reached by real key propagation from the focused Operational Row.
+  Keys.onPressed: event => {
+    if (event.key === Qt.Key_Down) {
+      const next = Presentation.moveFocus(
+        Presentation.indexForKey(selectionKeys, selectedKey), selectionKeys.length, 1)
+      selectedKey = selectionKeys[next]
+      event.accepted = true
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+               || event.key === Qt.Key_Space) {
+      if (!verifying || !selectedKey.startsWith("candidate:")) {
+        lastActivatedKey = selectedKey
+        activationCount++
+      }
+      event.accepted = true
+    }
+  }
   readonly property var palette: Colors.makePalette({
     foreground: "#ffffff", accent: "#88aaff", urgent: "#ff4444",
     muted: "#aaaaaa", healthy: "#00ff00", warning: "#ffff00",
@@ -119,7 +140,8 @@ Item {
     }
     RowSection {
       width: parent.width
-      rows: [Presentation.candidateViewModel({key: "candidate:test", name: "Test Candidate"})]
+      rows: [Presentation.candidateViewModel({key: "candidate:test", name: "Test Candidate"}),
+        Presentation.candidateViewModel({key: "candidate:other", name: "Other Candidate"})]
       rowPalette: root.palette
       selectedKey: root.selectedKey
       nowMs: 0
@@ -128,7 +150,11 @@ Item {
       expandDuration: 0
       interactive: !root.verifying
       activeActionLabel: root.verifying ? "Verifying…" : ""
-      onRowActivated: vm => { root.selectedKey = vm.key; root.activationCount++ }
+      onRowActivated: vm => {
+        root.selectedKey = vm.key
+        root.lastActivatedKey = vm.key
+        root.activationCount++
+      }
     }
     // The inert bar adapter only counts signals; it cannot open a panel.
     ClawbarButton {

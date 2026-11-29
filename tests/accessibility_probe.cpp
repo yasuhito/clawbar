@@ -44,6 +44,26 @@ public:
         QCoreApplication::processEvents();
     }
 
+    static void checkNavigation(QQuickWindow &window, QObject &fixture,
+                                QAccessibleInterface *from, QAccessibleInterface *to,
+                                const QString &selectedKey, Qt::Key key) {
+        press(from);
+        from->actionInterface()->doAction(QAccessibleActionInterface::setFocusAction());
+        QCoreApplication::processEvents();
+        require(from->state().focused, "Navigation must start at the accessible focused row");
+        const int before = fixture.property("activationCount").toInt();
+        QTest::keyClick(&window, Qt::Key_Down);
+        require(fixture.property("selectedKey").toString() == selectedKey,
+                "Down did not move selection to the next row");
+        QTest::keyClick(&window, key);
+        require(fixture.property("selectedKey").toString() == selectedKey,
+                "Activation reselected the stale focused row");
+        require(to->state().focused && !from->state().focused,
+                "Keyboard focus did not follow selection");
+        require(fixture.property("activationCount").toInt() == before + 1,
+                "Selected row must activate exactly once");
+    }
+
     static void run(QQuickWindow &window, QObject &fixture) {
         auto *tree = QAccessible::queryAccessibleInterface(&window);
         require(tree && tree->childCount() > 0, "Window accessibility tree is empty");
@@ -88,6 +108,36 @@ public:
         require(fixture.property("barPressCount").toInt() == 1, "Bar press not dispatched");
         fixture.setProperty("barSummary", "Offline Gateway");
         require(button->text(QAccessible::Description).contains("Offline Gateway"), "Bar status did not update");
+
+        fixture.setProperty("verifying", false);
+        auto *other = control(tree, "Other Candidate", QAccessible::Button);
+        for (auto key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+            checkNavigation(window, fixture, node, agent, "agent:test", key);
+            checkNavigation(window, fixture, candidate, other, "candidate:other", key);
+            require(fixture.property("lastActivatedKey").toString() == "candidate:other",
+                    "Verification targeted the stale candidate");
+
+            // Navigate first, then enter busy state just as verification starts.
+            press(candidate);
+            candidate->actionInterface()->doAction(QAccessibleActionInterface::setFocusAction());
+            QTest::keyClick(&window, Qt::Key_Down);
+            fixture.setProperty("verifying", true);
+            const int before = fixture.property("activationCount").toInt();
+            QTest::keyClick(&window, key);
+            press(candidate);
+            press(other);
+            require(fixture.property("activationCount").toInt() == before,
+                    "Busy navigation allowed keyboard or accessible verification");
+            require(fixture.property("selectedKey").toString() == "candidate:other",
+                    "Busy activation changed candidate selection");
+            fixture.setProperty("verifying", false);
+            press(other);
+            require(fixture.property("activationCount").toInt() == before + 1
+                    && fixture.property("lastActivatedKey").toString() == "candidate:other",
+                    "Candidate verification did not recover after busy state");
+        }
+        std::cout << "PASS focus Node, Down to Agent, Return/Enter/Space activate Agent once\n"
+                  << "PASS candidate navigation targets selection; busy keyboard/Press guard and recovery\n";
     }
 };
 

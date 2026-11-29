@@ -83,6 +83,13 @@ Item {
         Keys.onEnterPressed: activateRow()
         Keys.onSpacePressed: activateRow()
 
+        // Selection can move through the panel dispatcher while another row
+        // owns focus. Keep subsequent keys on the visibly selected row.
+        onSelectedChanged: {
+          if (selected)
+            forceActiveFocus();
+        }
+
         function activateRow() {
           if (root.interactive)
             root.rowActivated(modelData);
