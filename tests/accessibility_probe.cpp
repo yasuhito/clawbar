@@ -64,6 +64,56 @@ public:
                 "Selected row must activate exactly once");
     }
 
+    static void checkBusyNavigation(QQuickWindow &window, QObject &fixture,
+                                    QAccessibleInterface *candidate) {
+        press(candidate);
+        candidate->actionInterface()->doAction(QAccessibleActionInterface::setFocusAction());
+        fixture.setProperty("verifying", true);
+        require(!candidate->state().focused && window.activeFocusItem()
+                && window.activeFocusItem()->isEnabled(),
+                "Verification stranded focus on a disabled candidate");
+        const int before = fixture.property("activationCount").toInt();
+        const int closes = fixture.property("dismissCount").toInt();
+        QTest::keyClick(&window, Qt::Key_Down);
+        require(fixture.property("selectedKey").toString() == "candidate:other",
+                "Down stopped working after verification started");
+        QTest::keyClick(&window, Qt::Key_Return);
+        require(fixture.property("activationCount").toInt() == before,
+                "Busy keyboard verification was not blocked");
+        QTest::keyClick(&window, Qt::Key_Escape);
+        require(fixture.property("dismissCount").toInt() == closes + 1,
+                "Escape stopped working after verification started");
+        fixture.setProperty("verifying", false);
+        std::cout << "PASS Down and Escape after verification starts; busy activation blocked\n";
+    }
+
+    static void checkSnapshotFocus(QQuickWindow &window, QObject &fixture,
+                                   QAccessibleInterface *node) {
+        press(node);
+        auto *dispatcher = qobject_cast<QQuickItem *>(&fixture);
+        dispatcher->forceActiveFocus();
+        require(window.activeFocusItem() == dispatcher, "Dispatcher was not focused");
+        require(QMetaObject::invokeMethod(&fixture, "rebuildRows"), "Snapshot rebuild failed");
+        QCoreApplication::processEvents();
+        require(fixture.property("selectedKey").toString() == "node:test",
+                "Snapshot rebuild changed selection");
+        require(window.activeFocusItem() == dispatcher,
+                "Same-selection snapshot rebuild stole dispatcher focus");
+        QTest::keyClick(&window, Qt::Key_Down);
+        require(fixture.property("selectedKey").toString() == "agent:test",
+                "Down failed after snapshot rebuild");
+        fixture.setProperty("selectedKey", "node:test");
+        require(window.activeFocusItem() != dispatcher, "Selected row was not focused");
+        require(QMetaObject::invokeMethod(&fixture, "rebuildRows"), "Focused snapshot rebuild failed");
+        QCoreApplication::processEvents();
+        require(window.activeFocusItem() != nullptr, "Focused row replacement lost keyboard focus");
+        QTest::keyClick(&window, Qt::Key_Down);
+        require(fixture.property("selectedKey").toString() == "agent:test",
+                "Down failed after focused row replacement");
+        std::cout << "PASS same-selection snapshot rebuild preserves dispatcher focus and navigation\n"
+                  << "PASS focused row replacement retains keyboard navigation\n";
+    }
+
     static void run(QQuickWindow &window, QObject &fixture) {
         auto *tree = QAccessible::queryAccessibleInterface(&window);
         require(tree && tree->childCount() > 0, "Window accessibility tree is empty");
@@ -136,6 +186,9 @@ public:
                     && fixture.property("lastActivatedKey").toString() == "candidate:other",
                     "Candidate verification did not recover after busy state");
         }
+        checkBusyNavigation(window, fixture, candidate);
+        // Rebuilding destroys the old Node interface, so do this after all row-interface checks.
+        checkSnapshotFocus(window, fixture, node);
         std::cout << "PASS focus Node, Down to Agent, Return/Enter/Space activate Agent once\n"
                   << "PASS candidate navigation targets selection; busy keyboard/Press guard and recovery\n";
     }

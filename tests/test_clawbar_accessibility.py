@@ -84,6 +84,8 @@ Item {
   property int barPressCount: 0
   property string barSummary: "Healthy Gateway"
   property bool verifying: false
+  property int dismissCount: 0
+  function rebuildRows() { nodeSection.rows = nodeSection.rows.slice() }
   property string lastActivatedKey: ""
   readonly property var selectionKeys: ["node:test", "agent:test", "automation:test",
     "candidate:test", "candidate:other"]
@@ -95,6 +97,9 @@ Item {
       const next = Presentation.moveFocus(
         Presentation.indexForKey(selectionKeys, selectedKey), selectionKeys.length, 1)
       selectedKey = selectionKeys[next]
+      event.accepted = true
+    } else if (event.key === Qt.Key_Escape) {
+      dismissCount++
       event.accepted = true
     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                || event.key === Qt.Key_Space) {
@@ -113,6 +118,7 @@ Item {
   Column {
     width: parent.width
     RowSection {
+      id: nodeSection
       width: parent.width
       rows: [Presentation.nodeViewModel({key: "node:test", name: "Test Node",
         state: "healthy", platform: "TestOS"}, false, "")]

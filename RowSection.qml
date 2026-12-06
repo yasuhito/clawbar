@@ -44,6 +44,14 @@ Item {
     return null;
   }
 
+  // Only a real selection-key transition may take focus. Delegate creation
+  // during a snapshot rebuild must leave the panel's current focus alone.
+  onSelectedKeyChanged: {
+    const row = itemForKey(selectedKey);
+    if (row && row.enabled)
+      row.forceActiveFocus();
+  }
+
   Column {
     id: rowsColumn
     anchors.left: parent.left
@@ -83,11 +91,22 @@ Item {
         Keys.onEnterPressed: activateRow()
         Keys.onSpacePressed: activateRow()
 
-        // Selection can move through the panel dispatcher while another row
-        // owns focus. Keep subsequent keys on the visibly selected row.
+        // An unselected or disabled row must not retain keyboard ownership.
+        // The enabled section passes unhandled keys to the panel dispatcher.
         onSelectedChanged: {
-          if (selected)
-            forceActiveFocus();
+          if (!selected && activeFocus)
+            root.forceActiveFocus();
+        }
+        onEnabledChanged: {
+          // Qt may already have cleared activeFocus when enabled changes.
+          if (!enabled && focus)
+            root.forceActiveFocus();
+        }
+
+        // Preserve the key path when a snapshot replaces the focused delegate.
+        Component.onDestruction: {
+          if (focus)
+            root.forceActiveFocus();
         }
 
         function activateRow() {
