@@ -12,6 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class AccessibilityTests(unittest.TestCase):
     def test_runtime_accessibility_tree_and_actions(self):
+        self.run_probe(FIXTURE, "rows")
+
+    def test_panel_snapshot_selection(self):
+        fixture = (ROOT / "tests/qml/PanelProbe.qml").read_text(encoding="utf-8")
+        self.run_probe(fixture, "panel")
+
+    def run_probe(self, fixture_source, mode):
         if not shutil.which("pkg-config") or not shutil.which("c++"):
             self.skipTest("Qt accessibility probe requires pkg-config and c++")
         packages = ["Qt6Quick", "Qt6Qml", "Qt6Test"]
@@ -26,13 +33,18 @@ class AccessibilityTests(unittest.TestCase):
             # Substitute only shell-owned imports, never Clawbar declarations.
             for module, type_name, declaration in [
                 ("Commons", "Style", "singleton Style 1.0 Style.qml"),
+                ("Commons", "Color", "singleton Color 1.0 Color.qml"),
                 ("Ui", "BarIconButton", "BarIconButton 1.0 BarIconButton.qml"),
+                ("Ui", "KeyboardPanel", "KeyboardPanel 1.0 KeyboardPanel.qml"),
+                ("Ui", "PanelKeyCatcher", "PanelKeyCatcher 1.0 PanelKeyCatcher.qml"),
             ]:
                 target = temporary / "qs" / module
-                target.mkdir(parents=True)
-                (target / "qmldir").write_text(
-                    f"module qs.{module}\n{declaration}\n", encoding="utf-8"
-                )
+                target.mkdir(parents=True, exist_ok=True)
+                module_file = target / "qmldir"
+                if not module_file.exists():
+                    module_file.write_text(f"module qs.{module}\n", encoding="utf-8")
+                with module_file.open("a", encoding="utf-8") as stream:
+                    stream.write(f"{declaration}\n")
                 shutil.copy(ROOT / "tests/qml" / f"{type_name}.qml", target)
             binary = temporary / "probe"
             subprocess.run(
@@ -49,7 +61,7 @@ class AccessibilityTests(unittest.TestCase):
             )
             fixture = temporary / "Probe.qml"
             fixture.write_text(
-                FIXTURE.replace("@ROOT@", ROOT.as_uri()), encoding="utf-8"
+                fixture_source.replace("@ROOT@", ROOT.as_uri()), encoding="utf-8"
             )
             environment = os.environ.copy()
             environment.update(
@@ -59,7 +71,7 @@ class AccessibilityTests(unittest.TestCase):
                 XDG_CACHE_HOME=str(temporary / "cache"),
             )
             result = subprocess.run(
-                [str(binary), str(fixture), str(temporary)],
+                [str(binary), str(fixture), str(temporary), mode],
                 env=environment,
                 text=True,
                 capture_output=True,

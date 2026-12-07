@@ -146,7 +146,9 @@ KeyboardPanel {
       candidateVerificationRequested(selectedKey);
   }
 
-  onSectionsChanged: reconcileRows()
+  // Reconcile only after the derived keys update, not while sections still
+  // notify bindings that may leave selectionKeys holding the previous rows.
+  onSelectionKeysChanged: reconcileRows()
   Component.onCompleted: reconcileRows()
 
   PanelKeyCatcher {

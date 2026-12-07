@@ -114,6 +114,78 @@ public:
                   << "PASS focused row replacement retains keyboard navigation\n";
     }
 
+    static void snapshot(QObject &fixture, int mode) {
+        require(QMetaObject::invokeMethod(&fixture, "snapshot", Q_ARG(QVariant, QVariant(mode))),
+                "Snapshot replacement failed");
+        QCoreApplication::processEvents();
+    }
+
+    static void checkPanelSelection(QQuickWindow &window, QObject &fixture) {
+        auto tree = [&] { return QAccessible::queryAccessibleInterface(&window); };
+        auto selected = [&] { return fixture.property("selectedKey").toString(); };
+        auto *dispatcher = qvariant_cast<QQuickItem *>(fixture.property("focusTarget"));
+        require(dispatcher, "Missing panel dispatcher");
+        require(selected() == "node:a", "Initial panel selection must use the first row");
+        press(control(tree(), "Node B", QAccessible::ListItem));
+        dispatcher->forceActiveFocus();
+        snapshot(fixture, 0);
+        require(selected() == "node:b" && fixture.property("selectedIndexHint").toInt() == 1,
+                "Retained row changed selection on snapshot replacement");
+        require(window.activeFocusItem() == dispatcher,
+                "Unchanged panel selection stole dispatcher focus");
+        std::cout << "PASS panel retained row preserves selection and dispatcher focus\n";
+
+        snapshot(fixture, 1);
+        require(selected() == "automation:a" && fixture.property("selectedIndex").toInt() == 1,
+                "Removed selected row must fall back to the row at its previous index");
+        require(control(tree(), "Automation A", QAccessible::ListItem)->state().focused,
+                "Fallback selection must focus the new selected row");
+        require(find(tree(), "Unknown · Automation Failure"), "Fallback detail did not expand");
+        QTest::keyClick(&window, Qt::Key_Down);
+        require(selected() == "agent:a", "Down failed after selected row disappeared");
+        require(control(tree(), "Agent A", QAccessible::ListItem)->state().focused,
+                "Focus must follow a real keyboard selection change");
+        const int closes = fixture.property("closeCount").toInt();
+        QTest::keyClick(&window, Qt::Key_Escape);
+        require(fixture.property("closeCount").toInt() == closes + 1,
+                "Escape failed after selected row disappeared");
+        std::cout << "PASS panel removed row uses previous index, details, focus, Down and Escape\n";
+
+        snapshot(fixture, 0);
+        press(control(tree(), "Automation A", QAccessible::ListItem));
+        require(fixture.property("selectedIndexHint").toInt() == 3, "Wrong last-row index hint");
+        snapshot(fixture, 1);
+        require(selected() == "automation:a" && fixture.property("selectedIndexHint").toInt() == 1,
+                "Retained row must update its index hint when earlier rows disappear");
+        snapshot(fixture, 0);
+        press(control(tree(), "Automation A", QAccessible::ListItem));
+        snapshot(fixture, 3);
+        require(selected() == "agent:a" && fixture.property("selectedIndex").toInt() == 0,
+                "Removed last row must clamp the previous index to remaining rows");
+        snapshot(fixture, 0);
+        press(control(tree(), "Node A", QAccessible::ListItem));
+        require(find(tree(), "TestOS"), "Selected Node detail missing");
+        snapshot(fixture, 1);
+        require(selected() == "agent:a", "Removed first row must fall back to first remaining row");
+        require(!find(tree(), "TestOS") && !find(tree(), "Node A"),
+                "Removed Node and detail remained accessible");
+        require(find(tree(), "Task result None"), "Fallback Agent detail missing");
+        snapshot(fixture, 0);
+        press(control(tree(), "Node B", QAccessible::ListItem));
+        snapshot(fixture, 2);
+        require(selected().isEmpty() && fixture.property("selectedIndex").toInt() == -1
+                && fixture.property("selectedKind").toString().isEmpty(),
+                "Empty snapshot must clear selection, index, and kind");
+        require(window.activeFocusItem() && window.activeFocusItem()->isEnabled(),
+                "Empty snapshot lost keyboard focus");
+        QTest::keyClick(&window, Qt::Key_Escape);
+        require(fixture.property("closeCount").toInt() == closes + 2,
+                "Escape failed with no remaining rows");
+        snapshot(fixture, 0);
+        require(selected() == "node:a", "Rows reappearing must select the first row");
+        std::cout << "PASS panel first-row fallback, empty selection, and reappearance\n";
+    }
+
     static void run(QQuickWindow &window, QObject &fixture) {
         auto *tree = QAccessible::queryAccessibleInterface(&window);
         require(tree && tree->childCount() > 0, "Window accessibility tree is empty");
@@ -212,7 +284,10 @@ int main(int argc, char **argv) {
     window.show();
     QTest::qWait(50);
     try {
-        AccessibilityProbe::run(window, *fixture);
+        if (argc > 3 && QString::fromLocal8Bit(argv[3]) == "panel")
+            AccessibilityProbe::checkPanelSelection(window, *fixture);
+        else
+            AccessibilityProbe::run(window, *fixture);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
